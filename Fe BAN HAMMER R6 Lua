@@ -1,0 +1,174 @@
+-- FE BAN HAMMER R6 CLIENT SIDE (No Fling, Circle Electric Effect)
+local Player = game.Players.LocalPlayer
+local Character = Player.Character or Player.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+local Torso = Character:WaitForChild("Torso")
+local RightArm = Character:WaitForChild("Right Arm")
+local Mouse = Player:GetMouse()
+local UIS = game:GetService("UserInputService")
+local Debris = game:GetService("Debris")
+
+-- Configuration
+local HammerMesh = "rbxassetid://10604848"
+local HammerTex = "rbxassetid://10605252"
+local HammerEquipped = false
+local Flying = false
+
+-- Create Hammer Object
+local Hammer = Instance.new("Part")
+Hammer.Name = "BanHammer_Visual"
+Hammer.Size = Vector3.new(1, 4, 1)
+Hammer.CanCollide = false
+Hammer.Massless = true
+local Mesh = Instance.new("SpecialMesh", Hammer)
+Mesh.MeshId = HammerMesh
+Mesh.TextureId = HammerTex
+Mesh.Scale = Vector3.new(2.5, 2.5, 2.5)
+
+-- Electric Effect (Circle/Point Light)
+local PointLight = Instance.new("PointLight", Hammer)
+PointLight.Color = Color3.fromRGB(0, 200, 255)
+PointLight.Brightness = 2
+PointLight.Range = 8
+PointLight.Shadows = true
+
+-- Initial Weld (Back position like a bag)
+local Motor = Instance.new("Motor6D", Torso)
+Motor.Part0 = Torso
+Motor.Part1 = Hammer
+Motor.C0 = CFrame.new(0, 0, 0.7) * CFrame.Angles(0, 0, math.rad(45))
+Hammer.Parent = Character
+
+-- UI Setup
+local ScreenGui = Instance.new("ScreenGui", Player.PlayerGui)
+local function CreateLabel(text, pos)
+    local Label = Instance.new("TextLabel", ScreenGui)
+    Label.Size = UDim2.new(0, 200, 0, 50)
+    Label.Position = pos
+    Label.BackgroundTransparency = 1
+    Label.TextColor3 = Color3.new(1, 1, 1)
+    Label.TextStrokeTransparency = 0
+    Label.TextScaled = true
+    Label.Text = text
+    return Label
+end
+
+CreateLabel("[Q] throw Ban hammer", UDim2.new(0, 50, 1, -100))
+CreateLabel("[G] use Ban hammer", UDim2.new(1, -250, 1, -100))
+CreateLabel("[V] slam down", UDim2.new(0.5, -100, 1, -100))
+
+-- Non-Lethal Explosion Function (No Fling)
+local function CreateSafeExplosion(pos)
+    local Exp = Instance.new("Explosion")
+    Exp.Position = pos
+    Exp.BlastRadius = 12
+    Exp.BlastPressure = 0 -- Prevents flinging and killing the player/avatar
+    Exp.DestroyJointRadiusPercent = 0 -- Keeps joints intact
+    Exp.Parent = workspace
+end
+
+-- Input Handling
+UIS.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+
+    -- [G] Toggle Hammer (Hand vs Back)
+    if input.KeyCode == Enum.KeyCode.G then
+        HammerEquipped = not HammerEquipped
+        if HammerEquipped then
+            -- Take from back to Two-Handed Hold position
+            Motor.Part0 = RightArm
+            Motor.C0 = CFrame.new(0, -1, -0.6) * CFrame.Angles(math.rad(-90), 0, 0)
+        else
+            -- Put back like a bag
+            Motor.Part0 = Torso
+            Motor.C0 = CFrame.new(0, 0, 0.7) * CFrame.Angles(0, 0, math.rad(45))
+        end
+    end
+
+    -- [Q] Throw Hammer
+    if input.KeyCode == Enum.KeyCode.Q and HammerEquipped then
+        local ThrownHammer = Hammer:Clone()
+        ThrownHammer.Parent = workspace
+        ThrownHammer.CFrame = Hammer.CFrame
+        ThrownHammer.CanCollide = true
+        Hammer.Transparency = 1
+        
+        local BV = Instance.new("BodyVelocity", ThrownHammer)
+        BV.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+        BV.Velocity = Mouse.Hit.lookVector * 110
+        
+        -- Spinning Throw & Medium Sparks
+        task.spawn(function()
+            while ThrownHammer.Parent do
+                ThrownHammer.CFrame = ThrownHammer.CFrame * CFrame.Angles(0.4, 0, 0)
+                local S = Instance.new("Sparkles", ThrownHammer)
+                S.SparkleColor = Color3.new(1, 1, 0)
+                Debris:AddItem(S, 0.1)
+                task.wait()
+            end
+        end)
+        
+        ThrownHammer.Touched:Connect(function(hit)
+            if not hit:IsDescendantOf(Character) then
+                CreateSafeExplosion(ThrownHammer.Position)
+                ThrownHammer:Destroy()
+                Hammer.Transparency = 0
+            end
+        end)
+    end
+
+    -- [V] Slam Down Ability
+    if input.KeyCode == Enum.KeyCode.V and HammerEquipped then
+        Humanoid.Jump = true
+        task.wait(0.2)
+        local SlamVel = Instance.new("BodyVelocity", Torso)
+        SlamVel.Velocity = Vector3.new(0, -180, 0)
+        SlamVel.MaxForce = Vector3.new(0, math.huge, 0)
+        
+        -- Wait for Impact (while preventing fling up when landing)
+        repeat task.wait() until Humanoid.FloorMaterial ~= Enum.Material.Air
+        SlamVel:Destroy()
+        CreateSafeExplosion(Torso.Position)
+        
+        -- Cracked Ground Effect
+        for i = 1, 12 do
+            local Crack = Instance.new("Part", workspace)
+            Crack.Anchored = true
+            Crack.Size = Vector3.new(math.random(3,5), 0.4, math.random(3,5))
+            Crack.Position = Torso.Position + Vector3.new(math.random(-7,7), -2, math.random(-7,7))
+            Crack.Color = Color3.fromRGB(30, 30, 30)
+            Crack.Material = Enum.Material.Slate
+            Debris:AddItem(Crack, 5)
+        end
+    end
+
+    -- [L] Fly Ability
+    if input.KeyCode == Enum.KeyCode.L then
+        Flying = not Flying
+        if Flying then
+            Humanoid.Sit = true
+            local FlyVel = Instance.new("BodyVelocity", Torso)
+            FlyVel.Name = "FlyVel"
+            -- Hammer points down during flight
+            Motor.C0 = CFrame.new(0, -1, 0) * CFrame.Angles(math.rad(180), 0, math.rad(90))
+        else
+            Humanoid.Sit = false
+            if Torso:FindFirstChild("FlyVel") then Torso.FlyVel:Destroy() end
+            -- Reset position to bag position when finished flying
+            Motor.Part0 = Torso
+            Motor.C0 = CFrame.new(0, 0, 0.7) * CFrame.Angles(0, 0, math.rad(45))
+            HammerEquipped = false
+        end
+    end
+end)
+
+-- Flight Loop (Keeps speed constant)
+game:GetService("RunService").RenderStepped:Connect(function()
+    if Flying and Torso:FindFirstChild("FlyVel") then
+        -- We set max force on the loop for reliable movement
+        Torso.FlyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+        Torso.FlyVel.Velocity = Mouse.Hit.lookVector * 70
+        Torso.CFrame = CFrame.new(Torso.Position, Torso.Position + Mouse.Hit.lookVector)
+    end
+end)
+
